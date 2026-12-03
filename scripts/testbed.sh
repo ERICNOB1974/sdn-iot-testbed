@@ -18,11 +18,9 @@ show_help() {
   echo "  $0 config"
   echo "  $0 env"
   echo "  $0 sh <servicio>"
-  echo "  $0 smoke-mininet"
-  echo "  $0 smoke-controller"
+  echo "  $0 test <mininet|controller>"
   echo "  $0 controller"
   echo "  $0 mininet"
-  echo "  $0 clean"
   echo "  $0 experiment <id>"
   echo "  $0 analyze <id>"
 }
