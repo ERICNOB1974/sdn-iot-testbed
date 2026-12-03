@@ -1,0 +1,50 @@
+name: iinet-stress
+links:
+  s1-s7:
+    delay_ms: 15.0
+    bandwidth_mbps: 0.5
+    routing_cost: 15.0
+  s2-s3:
+    delay_ms: 5.0
+    bandwidth_mbps: 0.5
+    routing_cost: 5.0
+  s3-s4:
+    delay_ms: 20.0
+    bandwidth_mbps: 0.5
+    routing_cost: 20.0
+  s3-s6:
+    delay_ms: 8.0
+    bandwidth_mbps: 0.5
+    routing_cost: 8.0
+  s3-s8:
+    delay_ms: 25.0
+    bandwidth_mbps: 0.5
+    routing_cost: 25.0
+  s4-s6:
+    delay_ms: 5.0
+    bandwidth_mbps: 0.5
+    routing_cost: 5.0
+  s4-s7:
+    delay_ms: 18.0
+    bandwidth_mbps: 0.5
+    routing_cost: 18.0
+  s5-s6:
+    delay_ms: 7.0
+    bandwidth_mbps: 0.5
+    routing_cost: 7.0
+  s5-s7:
+    delay_ms: 20.0
+    bandwidth_mbps: 0.5
+    routing_cost: 20.0
+  s6-s9:
+    delay_ms: 6.0
+    bandwidth_mbps: 0.5
+    routing_cost: 6.0
+  s7-s8:
+    delay_ms: 10.0
+    bandwidth_mbps: 0.5
+    routing_cost: 10.0
+  s7-s9:
+    delay_ms: 9.0
+    bandwidth_mbps: 0.5
+    routing_cost: 9.0

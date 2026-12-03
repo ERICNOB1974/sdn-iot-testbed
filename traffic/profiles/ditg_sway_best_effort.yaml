@@ -1,0 +1,18 @@
+traffic:
+  type: ditg
+  flows:
+    - id: flow-best-effort
+      source: h1
+      destination: h3
+      application:
+        class: ds
+      qos:
+        min_bandwidth_mbps: 0.6
+      traffic:
+        ip_protocol: 17
+        destination_port: 6001
+        packet_size_bytes: 512
+        rate_pps: 25
+        duration_seconds: 8
+        start_seconds: 0
+        seed: 0.5

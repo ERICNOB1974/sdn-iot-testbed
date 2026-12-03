@@ -1,0 +1,37 @@
+traffic:
+  type: ditg
+  flows:
+    - id: flow-ds
+      source: h1
+      destination: h3
+      application:
+        class: ds
+      qos:
+        max_delay_ms: 40
+        min_bandwidth_mbps: 0.4
+      traffic:
+        ip_protocol: 17
+        destination_port: 6001
+        packet_size_bytes: 512
+        rate_pps: 80
+        duration_seconds: 12
+        start_seconds: 0
+        seed: 0.5
+
+    - id: flow-ls
+      source: h2
+      destination: h4
+      application:
+        class: ls
+      qos:
+        max_delay_ms: 100
+        max_loss_percent: 2
+        min_bandwidth_mbps: 0.8
+      traffic:
+        ip_protocol: 17
+        destination_port: 6002
+        packet_size_bytes: 512
+        rate_pps: 80
+        duration_seconds: 12
+        start_seconds: 2
+        seed: 0.6
