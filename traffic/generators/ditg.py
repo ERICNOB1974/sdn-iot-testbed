@@ -2,6 +2,8 @@ import re
 import shlex
 import time
 import uuid
+from pathlib import Path
+from subprocess import TimeoutExpired
 
 from traffic.result import TrafficResult
 
@@ -163,6 +165,19 @@ def run_ditg(net, config):
     for flow in flows:
         _validate_flow(flow)
 
+    isolate_receivers = config.get("isolate_receivers", False)
+    receiver_keys = {
+        flow["id"]: flow["id"] if isolate_receivers else flow["destination"]
+        for flow in flows
+    }
+    receiver_hosts = {
+        receiver_keys[flow["id"]]: flow["destination"] for flow in flows
+    }
+    signaling_ports = {
+        key: 12000 + index if isolate_receivers else 9000
+        for index, key in enumerate(sorted(receiver_hosts))
+    }
+
     run_id = uuid.uuid4().hex[:8]
 
     receivers = {}
@@ -178,14 +193,12 @@ def run_ditg(net, config):
         # ---------------------------------------------------------
         #
 
-        destination_names = sorted({flow["destination"] for flow in flows})
-
-        for destination_name in destination_names:
+        for index, (key, destination_name) in enumerate(sorted(receiver_hosts.items())):
             destination_host = net.get(destination_name)
 
             receiver_output = "/tmp/ditg-recv-{}-{}.txt".format(
                 run_id,
-                destination_name,
+                index,
             )
 
             output_file = open(
@@ -194,12 +207,12 @@ def run_ditg(net, config):
             )
 
             process = destination_host.popen(
-                ["ITGRecv"],
+                ["ITGRecv", "-Sp", str(signaling_ports[key])],
                 stdout=output_file,
                 stderr=output_file,
             )
 
-            receivers[destination_name] = {
+            receivers[key] = {
                 "host": destination_host,
                 "process": process,
                 "output": receiver_output,
@@ -216,7 +229,7 @@ def run_ditg(net, config):
         # Comprobar que ningun ITGRecv termino prematuramente.
         #
 
-        for destination_name, receiver in receivers.items():
+        for key, receiver in receivers.items():
             process = receiver["process"]
 
             if process.poll() is not None:
@@ -230,7 +243,7 @@ def run_ditg(net, config):
 
                 raise RuntimeError(
                     "ITGRecv termino inesperadamente en {} con codigo {}:\n{}".format(
-                        destination_name,
+                        receiver_hosts[key],
                         process.returncode,
                         output,
                     )
@@ -314,6 +327,8 @@ def run_ditg(net, config):
                 "ITGSend",
                 "-a",
                 destination_ip,
+                "-Sdp",
+                str(signaling_ports[receiver_keys[flow_id]]),
                 "-T",
                 protocol,
                 "-rp",
@@ -403,11 +418,18 @@ def run_ditg(net, config):
                 ) as file:
                     sender_output = file.read()
 
+                receiver = receivers[receiver_keys[sender["id"]]]
+                receiver_status = receiver["process"].poll()
+                receiver_output = Path(receiver["output"]).read_text(errors="replace")
                 raise RuntimeError(
-                    "ITGSend fallo para {} con codigo {}:\n{}".format(
+                    "ITGSend fallo para {} con codigo {}:\n{}\n"
+                    "ITGRecv en {} (codigo de salida {}), ultimas lineas:\n{}".format(
                         sender["id"],
                         return_code,
                         sender_output,
+                        sender["destination"],
+                        receiver_status,
+                        "\n".join(receiver_output.splitlines()[-30:]),
                     )
                 )
 
@@ -461,7 +483,31 @@ def run_ditg(net, config):
             ).strip()
 
             if receiver_log_exists != "0":
-                receiver = receivers[sender["destination"]]
+                receiver = receivers[receiver_keys[sender["id"]]]
+                if (
+                    isolate_receivers
+                    and receiver["process"].poll() is None
+                    and Path(sender["receiver_log"]).is_file()
+                ):
+                    sender_summary = source_host.cmd(
+                        "ITGDec {} 2>&1".format(_quote(sender["sender_log"]))
+                    )
+                    sent_packets = re.search(r"Total packets\s*=\s*([1-9]\d*)", sender_summary)
+                    if sent_packets:
+                        sent = int(sent_packets.group(1))
+                        flow_metrics[sender["id"]] = {
+                            "packets_sent": sent,
+                            "packets_received": 0,
+                            "packets_dropped": sent,
+                            "packet_loss_percent": 100.0,
+                            "average_delay_seconds": None,
+                        }
+                        outputs.append(
+                            "===== FLOW {} =====\n"
+                            "ITGDec sender-side (no packets logged by receiver)\n"
+                            "{}\n".format(sender["id"], sender_summary)
+                        )
+                        continue
 
                 receiver["output_file"].flush()
 
@@ -529,6 +575,15 @@ def run_ditg(net, config):
         #
 
         for sender in senders:
+            process = sender["process"]
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=2)
+                except TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
             output_file = sender.get("output_file")
 
             if output_file is not None:
