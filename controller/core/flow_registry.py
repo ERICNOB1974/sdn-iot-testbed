@@ -48,6 +48,17 @@ class FlowRegistry:
 
         return None
 
+    @staticmethod
+    def classify(specification):
+        application = specification.application if specification is not None else {}
+        kind = application.get("class", application.get("type"))
+        if isinstance(kind, str) and kind.lower() in ("ds", "ls"):
+            return kind.lower(), "declared"
+        return "ds", "default_ds"
+
+    def unregister(self, flow):
+        self.active_flows.pop(flow.key(), None)
+
     def register_active_flow(self, flow, specification=None):
 
         self.active_flows[flow.key()] = {"flow": flow, "specification": specification}

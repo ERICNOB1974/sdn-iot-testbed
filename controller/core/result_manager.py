@@ -26,7 +26,10 @@ class ResultManager:
             "destination_switch": "s{}".format(destination),
             "flow": flow.to_dict(),
             "decision": {
-                "path": ["s{}".format(node) for node in decision.path],
+                "path": (
+                    None if decision.path is None
+                    else ["s{}".format(node) for node in decision.path]
+                ),
                 "cost": decision.cost,
                 "candidates": [
                     ["s{}".format(node) for node in candidate]

@@ -1,3 +1,4 @@
+import os
 import time
 
 from ryu.lib import hub
@@ -40,6 +41,9 @@ class NetworkMonitor:
     Su unica responsabilidad es observar el estado de la red.
     """
 
+    # EtherType experimental. Las sondas viajan solo por enlaces entre switches.
+    PROBE_HEADER = bytes.fromhex("02000000000202000000000188b5")
+
     def __init__(
         self,
         app,
@@ -47,6 +51,7 @@ class NetworkMonitor:
         network_state,
         recorder=None,
         interval=2.0,
+        measure_links=False,
     ):
 
         self.app = app
@@ -69,6 +74,13 @@ class NetworkMonitor:
         #
 
         self.interval = float(interval)
+        self.measure_links = measure_links
+        self.poll_round = 0
+        self.port_requests = {}
+        self.loss_samples = {}
+        self.echoes = {}
+        self.echo_rtt = {}
+        self.probes = {}
 
         #
         # Muestra anterior de cada puerto.
@@ -134,6 +146,8 @@ class NetworkMonitor:
 
         while True:
             self.request_port_stats()
+            if self.measure_links:
+                self.request_link_probes()
 
             hub.sleep(self.interval)
 
@@ -144,6 +158,9 @@ class NetworkMonitor:
         # los switches actualmente registrados.
         #
 
+        self.poll_round += 1
+        self.port_requests.clear()
+        self.loss_samples.clear()
         for datapath in list(self.topology.datapaths.values()):
             self._request_port_stats(datapath)
 
@@ -160,15 +177,94 @@ class NetworkMonitor:
 
         request = parser.OFPPortStatsRequest(datapath, 0, ofproto.OFPP_ANY)
 
+        if self.measure_links:
+            datapath.set_xid(request)
+            self.port_requests[datapath.id] = request.xid
         datapath.send_msg(request)
 
-    def process_port_stats(self, datapath, stats):
+    def request_link_probes(self):
+        self.probes.clear()
+        self.echoes.clear()
+        for datapath in list(self.topology.datapaths.values()):
+            parser = datapath.ofproto_parser
+            request = parser.OFPEchoRequest(datapath, data=os.urandom(16))
+            self.echoes[datapath.id] = (request.data, time.monotonic())
+            datapath.send_msg(request)
+
+        for source, destination, data in list(self.topology.graph.edges(data=True)):
+            datapath = self.topology.datapaths.get(source)
+            if datapath is None or not self.topology.graph.has_edge(destination, source):
+                continue
+            parser = datapath.ofproto_parser
+            ofproto = datapath.ofproto
+            token = os.urandom(16)
+            self.probes[token] = (source, destination, time.monotonic())
+            datapath.send_msg(
+                parser.OFPPacketOut(
+                    datapath=datapath,
+                    buffer_id=ofproto.OFP_NO_BUFFER,
+                    in_port=ofproto.OFPP_CONTROLLER,
+                    actions=[parser.OFPActionOutput(data["port"])],
+                    data=(self.PROBE_HEADER + token).ljust(60, b"\x00"),
+                )
+            )
+
+    def process_echo(self, msg):
+        request = self.echoes.get(msg.datapath.id)
+        if request is not None and msg.data == request[0]:
+            self.echoes.pop(msg.datapath.id)
+            self.echo_rtt[msg.datapath.id] = (time.monotonic() - request[1], self.poll_round)
+
+    def process_probe(self, msg):
+        if not self.measure_links or not msg.data.startswith(self.PROBE_HEADER):
+            return False
+        token = msg.data[len(self.PROBE_HEADER):len(self.PROBE_HEADER) + 16]
+        probe = self.probes.get(token)
+        if probe is None:
+            return True
+        source, destination, sent = probe
+        graph = self.topology.graph
+        if (
+            msg.datapath.id != destination
+            or not graph.has_edge(destination, source)
+            or graph[destination][source]["port"] != msg.match["in_port"]
+            or not graph.has_edge(source, destination)
+        ):
+            return True
+        self.probes.pop(token)
+
+        # Restamos el tiempo de ida aproximado entre el controlador y cada switch.
+        rtts = [self.echo_rtt.get(switch) for switch in (source, destination)]
+        if all(sample is not None and sample[1] >= self.poll_round - 1 for sample in rtts):
+            delay = time.monotonic() - sent - sum(sample[0] for sample in rtts) / 2
+            self.network_state.set_dynamic_metric(
+                source, destination, "measured_delay_ms", max(0, delay) * 1000
+            )
+        return True
+
+    def _measure_loss(self, source, destination, tx, rx):
+        self.loss_samples[source, destination] = (tx, rx)
+        reverse = self.loss_samples.get((destination, source))
+        if reverse is None:
+            return
+        # Comparamos los paquetes enviados con los recibidos en el extremo opuesto.
+        for a, b, sent, received in (
+            (source, destination, tx, reverse[1]),
+            (destination, source, reverse[0], rx),
+        ):
+            if sent > 0 and self.topology.graph.has_edge(a, b):
+                loss = 100 * max(0, sent - received) / sent
+                self.network_state.set_dynamic_metric(a, b, "measured_loss_percent", loss)
+
+    def process_port_stats(self, datapath, stats, xid=None):
 
         #
         # Procesar la respuesta enviada por un switch.
         #
 
         dpid = datapath.id
+        if self.measure_links and self.port_requests.get(dpid) != xid:
+            return
 
         #
         # time.monotonic() se utiliza para medir intervalos.
@@ -222,6 +318,7 @@ class NetworkMonitor:
 
             current = {
                 "timestamp": timestamp,
+                "round": self.poll_round,
                 "tx_bytes": stat.tx_bytes,
                 "rx_bytes": stat.rx_bytes,
                 "tx_packets": stat.tx_packets,
@@ -293,6 +390,16 @@ class NetworkMonitor:
             #
             #     delta_bytes * 8 / elapsed
             #
+
+            if (
+                self.measure_links
+                and previous["round"] == self.poll_round - 1
+                and (1 << 64) - 1 not in (
+                    current["tx_packets"], current["rx_packets"],
+                    previous["tx_packets"], previous["rx_packets"],
+                )
+            ):
+                self._measure_loss(source, destination, delta_tx_packets, delta_rx_packets)
 
             tx_bps = delta_tx_bytes * 8.0 / elapsed
 

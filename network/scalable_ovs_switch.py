@@ -4,9 +4,10 @@ from mininet.node import OVSSwitch
 
 
 class ScalableOVSSwitch(OVSSwitch):
-    def __init__(self, name, **params):
+    def __init__(self, name, flow_rule_limit=None, **params):
 
         params["batch"] = False
+        self.flow_rule_limit = flow_rule_limit
 
         super().__init__(name, **params)
 
@@ -83,6 +84,16 @@ class ScalableOVSSwitch(OVSSwitch):
             "ovs-vsctl set Bridge {} {}".format(self.name, self.bridgeOpts().strip()),
             "configurar bridge {}".format(self.name),
         )
+
+        if self.flow_rule_limit is not None:
+            # OVS necesita dos entradas auxiliares para LLDP y table-miss.
+            self._run_ovs_command(
+                "ovs-vsctl -- --id=@table create Flow_Table flow_limit={} "
+                "overflow_policy=refuse -- set Bridge {} flow_tables:0=@table".format(
+                    self.flow_rule_limit + 2, self.name
+                ),
+                "limitar la tabla OpenFlow de {}".format(self.name),
+            )
 
         # Configurar los controladores OpenFlow asociados al switch.
         # En nuestro banco de pruebas existe un unico RemoteController,

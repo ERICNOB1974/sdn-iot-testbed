@@ -1,4 +1,5 @@
 import argparse
+import time
 from datetime import datetime
 from datetime import timezone
 
@@ -91,6 +92,14 @@ class ExperimentRunner:
 
         return metadata
 
+    def wait_for_topology(self):
+        ready = self.results.results_dir / "topology.ready"
+        deadline = time.monotonic() + 30
+        while not ready.exists():
+            if time.monotonic() >= deadline:
+                raise RuntimeError("SWAY no terminó de descubrir la topología en 30 segundos")
+            time.sleep(0.1)
+
     def run(self):
 
         experiment_id = self.config["experiment"]["id"]
@@ -114,10 +123,13 @@ class ExperimentRunner:
             # -----------------------------------------------------
             #
 
+            routing = self.config["routing"]
+            use_sway = routing["name"] == "sway"
             self.runtime = NetworkRuntime(
                 topology=topology,
                 controller_config=self.config["controller"],
                 openflow_version=self.config["environment"]["openflow"],
+                flow_rule_limit=routing.get("parameters", {}).get("rmax") if use_sway else None,
             )
 
             #
@@ -127,6 +139,8 @@ class ExperimentRunner:
             #
 
             net = self.runtime.start()
+            if use_sway:
+                self.wait_for_topology()
 
             #
             # -----------------------------------------------------

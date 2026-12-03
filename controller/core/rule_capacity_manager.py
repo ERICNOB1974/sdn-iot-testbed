@@ -21,6 +21,11 @@ class RuleCapacityManager:
         for switch in path:
             self.register_flow(switch, flow)
 
+    def unregister_path(self, path, flow):
+        for switch in path:
+            if switch in self.rules:
+                self.rules[switch].discard(flow.key())
+
     def get_capacity(self, switch):
 
         return self.capacity.get(switch)

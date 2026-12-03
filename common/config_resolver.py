@@ -930,6 +930,22 @@ def resolve_experiment_config(
 
     experiment_config = load_experiment_config(experiment_config_path)
 
+    routing = experiment_config["routing"]
+    if not isinstance(routing.get("parameters", {}), dict):
+        raise ConfigurationError("'routing.parameters' debe ser un mapping")
+    if routing["name"] == "sway":
+        rmax = routing.get("parameters", {}).get("rmax")
+        if rmax is not None and (type(rmax) is not int or not 0 <= rmax <= 2**32 - 3):
+            raise ConfigurationError("'routing.parameters.rmax' debe ser un entero válido para OVS")
+    if "batch_window_ms" in routing:
+        validate_number(routing["batch_window_ms"], "routing.batch_window_ms", minimum=0)
+    if "flow_idle_timeout_seconds" in routing:
+        timeout = routing["flow_idle_timeout_seconds"]
+        if type(timeout) is not int or not 0 <= timeout <= 65535:
+            raise ConfigurationError(
+                "'routing.flow_idle_timeout_seconds' debe ser un entero entre 0 y 65535"
+            )
+
     resolved = deepcopy(experiment_config)
 
     topology_path = experiment_config["topology"]["definition"]
@@ -998,11 +1014,29 @@ def resolve_experiment_config(
             "name",
             "unnamed",
         ),
-        "links": network_profile.get(
-            "links",
-            {},
-        ),
+        "links": network_profile.get("links", {}).copy(),
     }
+
+    if "bandwidth_reduction_percent" in experiment_config["network"]:
+        reduction = experiment_config["network"]["bandwidth_reduction_percent"]
+        field_name = "network.bandwidth_reduction_percent"
+        validate_number(reduction, field_name, minimum=0, maximum=100)
+        if reduction == 100:
+            raise ConfigurationError("'{}' debe ser menor que 100".format(field_name))
+
+        remaining_fraction = (100 - reduction) / 100
+        resolved["network"]["bandwidth_reduction_percent"] = reduction
+        for link_id, conditions in network_profile.get("links", {}).items():
+            if "bandwidth_mbps" in conditions:
+                bandwidth = conditions["bandwidth_mbps"] * remaining_fraction
+                validate_number(
+                    bandwidth,
+                    "bandwidth_mbps efectivo del enlace '{}'".format(link_id),
+                    strictly_positive=True,
+                )
+                resolved["network"]["links"][link_id] = dict(
+                    conditions, bandwidth_mbps=bandwidth
+                )
 
     resolved["traffic"]["config"] = traffic_profile
 

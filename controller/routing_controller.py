@@ -1,12 +1,17 @@
 import os
+from itertools import count
+from pathlib import Path
 
 import networkx as nx
 
 from ryu.base import app_manager
 from ryu.controller import ofp_event
+from ryu.controller.event import EventBase
 from ryu.controller.handler import CONFIG_DISPATCHER
+from ryu.controller.handler import DEAD_DISPATCHER
 from ryu.controller.handler import MAIN_DISPATCHER
 from ryu.controller.handler import set_ev_cls
+from ryu.lib import hub
 from ryu.lib.packet import ethernet
 from ryu.lib.packet import ether_types
 from ryu.lib.packet import packet
@@ -31,6 +36,10 @@ from controller.core.rule_capacity_manager import RuleCapacityManager
 from controller.core.topology_manager import TopologyManager
 
 from controller.routing.context import RoutingContext
+
+
+class RoutingBatchReady(EventBase):
+    pass
 
 
 class RoutingController(app_manager.RyuApp):
@@ -76,6 +85,7 @@ class RoutingController(app_manager.RyuApp):
 
     SUPPORTED_SCHEDULING_MODES = {
         "per_flow",
+        "batch",
     }
 
     def __init__(self, *args, **kwargs):
@@ -117,7 +127,9 @@ class RoutingController(app_manager.RyuApp):
         #
 
         self.routing = create_instance(
-            routing_config["module"], routing_config["class"]
+            routing_config["module"],
+            routing_config["class"],
+            **routing_config.get("parameters", {}),
         )
 
         #
@@ -129,6 +141,13 @@ class RoutingController(app_manager.RyuApp):
         self.scheduling_mode = getattr(self.routing, "scheduling_mode", "per_flow")
 
         self._validate_routing_contract()
+        self.batch_window = routing_config.get("batch_window_ms", 20) / 1000
+        self.flow_idle_timeout = routing_config.get("flow_idle_timeout_seconds", 30)
+        self.route_declared_flows_only = routing_config.get("declared_flows_only", False)
+        self.pending_routes = {}
+        self.batch_timer = None
+        self.route_cookies = count(1)
+        self.installed_routes = {}
 
         #
         # ============================================================
@@ -168,6 +187,7 @@ class RoutingController(app_manager.RyuApp):
         results_dir = os.environ.get("RESULTS_DIR", "/workspace/results")
 
         self.results = ResultManager(results_dir)
+        self.topology_ready = Path(results_dir) / "topology.ready"
 
         #
         # ============================================================
@@ -203,6 +223,7 @@ class RoutingController(app_manager.RyuApp):
             network_state=self.network_state,
             recorder=self.network_state_recorder,
             interval=2.0,
+            measure_links=self.scheduling_mode == "batch",
         )
 
         #
@@ -337,6 +358,8 @@ class RoutingController(app_manager.RyuApp):
         #
 
         self.flows.install_table_miss(datapath)
+        if self.scheduling_mode == "batch" and self.routing.rmax is not None:
+            self.rule_capacity.set_capacity(datapath.id, self.routing.rmax)
 
     @set_ev_cls(event.EventSwitchEnter)
     @set_ev_cls(event.EventLinkAdd)
@@ -347,6 +370,8 @@ class RoutingController(app_manager.RyuApp):
         """
 
         self.topology.update(self)
+        if self.scheduling_mode == "batch" and self.topology.is_complete():
+            self.topology_ready.touch()
 
         self.logger.info("Grafo actual: %s", list(self.topology.graph.edges(data=True)))
 
@@ -379,6 +404,9 @@ class RoutingController(app_manager.RyuApp):
         # Decodificar paquete.
         # ------------------------------------------------------------
         #
+
+        if self.network_monitor.process_probe(msg):
+            return
 
         pkt = packet.Packet(msg.data)
 
@@ -476,7 +504,9 @@ class RoutingController(app_manager.RyuApp):
         # forwarding auxiliar.
         #
 
-        if not flow.is_ip_flow():
+        flow_spec = self.flow_registry.resolve(flow) if flow.is_ip_flow() else None
+        auxiliary_ip = self.route_declared_flows_only and flow_spec is None
+        if not flow.is_ip_flow() or auxiliary_ip:
             try:
                 path = nx.shortest_path(
                     self.topology.graph,
@@ -488,7 +518,8 @@ class RoutingController(app_manager.RyuApp):
             except nx.NetworkXNoPath:
                 return
 
-            self.flows.install_path(path, flow, self.topology, self.hosts)
+            if self.scheduling_mode != "batch" and not auxiliary_ip:
+                self.flows.install_path(path, flow, self.topology, self.hosts)
 
             self.flows.forward_packet(msg, path, flow, self.topology, self.hosts)
 
@@ -511,13 +542,9 @@ class RoutingController(app_manager.RyuApp):
         # especificacion declarada.
         #
 
-        flow_spec = self.flow_registry.resolve(flow)
-
-        #
-        # Registrar flujo IP activo.
-        #
-
-        self.flow_registry.register_active_flow(flow, specification=flow_spec)
+        if self.scheduling_mode == "per_flow":
+            self.flow_registry.register_active_flow(flow, specification=flow_spec)
+        kind, classification = self.flow_registry.classify(flow_spec)
 
         #
         # ------------------------------------------------------------
@@ -538,22 +565,12 @@ class RoutingController(app_manager.RyuApp):
             network_state=self.network_state,
             active_flows=self.flow_registry.get_active_flows(),
             rule_capacity=self.rule_capacity,
+            metadata={"traffic_class": kind, "classification": classification},
         )
 
-        #
-        # ------------------------------------------------------------
-        # Verificar modo de planificacion.
-        # ------------------------------------------------------------
-        #
-        # PacketIn actualmente ejecuta decisiones per-flow.
-        #
-
-        if self.scheduling_mode != "per_flow":
-            raise ValueError(
-                "El controlador no puede ejecutar scheduling_mode '{}' mediante PacketIn".format(
-                    self.scheduling_mode
-                )
-            )
+        if self.scheduling_mode == "batch":
+            self._queue_route(context, msg)
+            return
 
         #
         # ------------------------------------------------------------
@@ -741,6 +758,91 @@ class RoutingController(app_manager.RyuApp):
 
         self.flows.forward_packet(msg, path, flow, self.topology, self.hosts)
 
+    def _queue_route(self, context, msg):
+        flow = context.flow
+        decision = self.routing_state.get_decision(context.source, context.destination, flow)
+        if decision is not None:
+            if msg.datapath.id in decision.path:
+                self.flows.forward_packet(msg, decision.path, flow, self.topology, self.hosts)
+            return
+
+        _, packets = self.pending_routes.setdefault(flow.key(), (context, []))
+        # Guardamos una ráfaga corta por flujo mientras se calcula la ruta.
+        if len(packets) < 32:
+            packets.append(msg)
+        if self.batch_timer is None:
+            self.batch_timer = hub.spawn_after(
+                self.batch_window, self.send_event, self.name, RoutingBatchReady()
+            )
+
+    @set_ev_cls(RoutingBatchReady)
+    def route_batch(self, ev):
+        # El evento se procesa en la misma cola que PacketIn y FlowRemoved.
+        pending = list(self.pending_routes.values())
+        self.pending_routes.clear()
+        self.batch_timer = None
+        contexts = [context for context, _ in pending]
+        decisions = self.routing.compute_plan(self.topology.graph, contexts)
+        for (context, packets), decision in zip(pending, decisions):
+            flow = context.flow
+            self.results.save_routing_decision(
+                algorithm=self.routing_name,
+                metric=self.routing_metric,
+                source=context.source,
+                destination=context.destination,
+                flow=flow,
+                decision=decision,
+            )
+            if not decision.admitted:
+                continue
+
+            path = decision.path
+            cookie = next(self.route_cookies)
+            self.installed_routes[cookie] = (context, path)
+            try:
+                self.flows.install_path(
+                    path, flow, self.topology, self.hosts,
+                    cookie=cookie, idle_timeout=self.flow_idle_timeout,
+                )
+            except Exception:
+                self._expire_route(cookie)
+                self.logger.exception("No se pudo instalar la ruta %s", path)
+                continue
+            self.rule_capacity.register_path(path, flow)
+            self.routing_state.save_decision(context.source, context.destination, flow, decision)
+            self.flow_registry.register_active_flow(flow, specification=context.flow_spec)
+            for msg in packets:
+                if msg.datapath.id in path:
+                    self.flows.forward_packet(msg, path, flow, self.topology, self.hosts)
+
+    def _expire_route(self, cookie):
+        route = self.installed_routes.pop(cookie, None)
+        if route is None:
+            return
+        context, path = route
+        flow = context.flow
+        # Una sola regla vencida invalida la ruta completa.
+        self.flows.remove_path(path, self.topology, cookie)
+        self.rule_capacity.unregister_path(path, flow)
+        self.routing_state.remove_decision(context.source, context.destination, flow)
+        self.flow_registry.unregister(flow)
+        self.routing.release(flow)
+        self.logger.debug("Ruta liberada | cookie=%s | path=%s", cookie, path)
+
+    @set_ev_cls(ofp_event.EventOFPFlowRemoved, MAIN_DISPATCHER)
+    def flow_removed_handler(self, ev):
+        self._expire_route(ev.msg.cookie)
+
+    @set_ev_cls(ofp_event.EventOFPStateChange, DEAD_DISPATCHER)
+    def route_switch_disconnected(self, ev):
+        for cookie, (_, path) in list(self.installed_routes.items()):
+            if ev.datapath.id in path:
+                self._expire_route(cookie)
+
+    @set_ev_cls(ofp_event.EventOFPEchoReply, MAIN_DISPATCHER)
+    def link_echo_reply(self, ev):
+        self.network_monitor.process_echo(ev.msg)
+
     @set_ev_cls(ofp_event.EventOFPPortStatsReply, MAIN_DISPATCHER)
     def port_stats_reply_handler(self, ev):
         """
@@ -751,4 +853,4 @@ class RoutingController(app_manager.RyuApp):
         el procesamiento al monitor.
         """
 
-        self.network_monitor.process_port_stats(ev.msg.datapath, ev.msg.body)
+        self.network_monitor.process_port_stats(ev.msg.datapath, ev.msg.body, ev.msg.xid)

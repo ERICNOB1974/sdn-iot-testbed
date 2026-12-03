@@ -25,6 +25,9 @@ class RoutingState:
 
         self.decisions[key] = decision
 
+    def remove_decision(self, source_switch, destination_switch, flow):
+        self.decisions.pop(self.build_key(source_switch, destination_switch, flow), None)
+
     def clear(self):
 
         self.decisions.clear()

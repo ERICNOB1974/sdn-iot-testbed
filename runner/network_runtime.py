@@ -19,13 +19,14 @@ from network.scalable_ovs_switch import ScalableOVSSwitch
 class NetworkRuntime:
     OPENFLOW_PROTOCOLS = {"1.3": "OpenFlow13"}
 
-    def __init__(self, topology, controller_config, openflow_version):
+    def __init__(self, topology, controller_config, openflow_version, flow_rule_limit=None):
 
         self.topology = topology
 
         self.controller_config = controller_config
 
         self.openflow_version = openflow_version
+        self.flow_rule_limit = flow_rule_limit
 
         self.net = None
 
@@ -51,7 +52,9 @@ class NetworkRuntime:
         # una gran cantidad de puertos.
         #
 
-        switch_class = partial(ScalableOVSSwitch, protocols=protocol)
+        switch_class = partial(
+            ScalableOVSSwitch, protocols=protocol, flow_rule_limit=self.flow_rule_limit
+        )
 
         #
         # Construir la red Mininet.

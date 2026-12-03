@@ -3,7 +3,7 @@ from ryu.lib.packet import in_proto
 
 
 class FlowManager:
-    def add_flow(self, datapath, priority, match, actions):
+    def add_flow(self, datapath, priority, match, actions, **options):
 
         parser = datapath.ofproto_parser
 
@@ -12,7 +12,8 @@ class FlowManager:
         ]
 
         mod = parser.OFPFlowMod(
-            datapath=datapath, priority=priority, match=match, instructions=instructions
+            datapath=datapath, priority=priority, match=match, instructions=instructions,
+            **options
         )
 
         datapath.send_msg(mod)
@@ -99,7 +100,7 @@ class FlowManager:
 
         return parser.OFPMatch(**fields)
 
-    def install_path(self, path, flow, topology, hosts):
+    def install_path(self, path, flow, topology, hosts, cookie=None, idle_timeout=0):
 
         for i in range(len(path)):
             switch = path[i]
@@ -135,7 +136,34 @@ class FlowManager:
 
             actions = [parser.OFPActionOutput(out_port)]
 
-            self.add_flow(datapath, 10, match, actions)
+            options = {}
+            if cookie is not None:
+                options = {
+                    "cookie": cookie,
+                    "idle_timeout": idle_timeout,
+                    "flags": datapath.ofproto.OFPFF_SEND_FLOW_REM,
+                }
+            self.add_flow(datapath, 10, match, actions, **options)
+
+    def remove_path(self, path, topology, cookie):
+        for switch in path:
+            datapath = topology.datapaths.get(switch)
+            if datapath is None:
+                continue
+            ofproto = datapath.ofproto
+            parser = datapath.ofproto_parser
+            datapath.send_msg(
+                parser.OFPFlowMod(
+                    datapath=datapath,
+                    cookie=cookie,
+                    cookie_mask=(1 << 64) - 1,
+                    command=ofproto.OFPFC_DELETE,
+                    table_id=0,
+                    out_port=ofproto.OFPP_ANY,
+                    out_group=ofproto.OFPG_ANY,
+                    match=parser.OFPMatch(),
+                )
+            )
 
     def forward_packet(self, msg, path, flow, topology, hosts):
 
