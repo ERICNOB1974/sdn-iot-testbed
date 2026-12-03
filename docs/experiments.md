@@ -240,7 +240,16 @@ Define el perfil de red aplicado sobre los enlaces.
 ```yaml
 network:
   profile: network/profiles/goodnet_equal.yaml
+  bandwidth_reduction_percent: 50
 ```
+
+`bandwidth_reduction_percent` es opcional y acepta valores numéricos desde
+0 hasta menos de 100. El 0 equivale a omitirlo. Cada enlace con
+`bandwidth_mbps` recibe una capacidad efectiva de
+`bandwidth_mbps × (100 − bandwidth_reduction_percent) / 100`.
+Con 50, un enlace de 100 Mbps queda en 50 Mbps. Mininet y el controlador
+usan las capacidades de `resolved_config.yaml`. El perfil original se
+conserva y los enlaces sin capacidad explícita mantienen su configuración.
 
 Los perfiles de red están en:
 
@@ -369,3 +378,43 @@ Ubicación:
 ```text
 results/expXXX/run-YYY/resolved_config.yaml
 ```
+
+### exp015 · SWAY en Goodnet con D-ITG
+
+Ejecutar el piloto de 100 flujos (9 DS y 91 LS), repetición 1, con 256
+reglas de datos por switch en el presupuesto configurado de SWAY:
+
+```bash
+./scripts/testbed.sh experiment exp015
+```
+
+Para generar las cuatro configuraciones de capacidad de un escenario, ejecutar
+`python3 tools/generate_exp015.py --flows 500 --repetition 1`. Usar
+`--matrix` para generar los 50 perfiles y sus 200 configuraciones. El
+generador imprime los comandos del testbed, que se deben ejecutar en serie.
+Cada grupo de cuatro configuraciones comparte un archivo `traffic.flows`.
+El runner conserva la configuración resuelta en cada directorio de resultados.
+
+El piloto usa los cuatro hosts del placement existente, UDP con puertos de
+destino únicos, inicios nominales separados por 5 ms y SWAY reactivo con ventanas
+de 20 ms. El perfil fija 5 ms, 100 Mbps y pérdida de modelo cero por enlace
+entre switches, y desactiva el uso de métricas medidas para decidir las rutas.
+La pérdida cero permite estudiar el presupuesto de reglas y el retardo en una
+primera configuración controlada. La pérdida registrada por D-ITG es una
+observación separada. Los parámetros de SWAY, la pérdida cero, el placement,
+las semillas y las capacidades son elecciones del testbed. Las reglas
+experimentales permanecen instaladas durante la corrida. Esta configuración
+no habilita eBPF.
+
+D-ITG usa un receptor aislado por flujo, con un puerto TCP de señalización
+distinto. El controlador reenvía la señalización por el camino auxiliar,
+fuera del presupuesto de reglas experimentales. Volver a generar las
+variantes creadas con una versión anterior de la plantilla antes de ejecutarlas.
+
+Inspeccionar `routing_decisions.jsonl`, `metadata.json`, `ditg.txt` y
+`flows.txt` en el directorio de la corrida. El volcado de OVS es una captura
+final. El piloto sirve para verificar el circuito de tráfico y resultados.
+Comprobar antes de escalar que D-ITG complete y que las reglas de datos
+esperadas aparezcan en OVS. La puesta en marcha de muchos emisores y la
+confirmación de FlowMods bajo saturación requieren validación en el entorno
+Docker del testbed.
