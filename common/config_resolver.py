@@ -937,6 +937,9 @@ def resolve_experiment_config(
         rmax = routing.get("parameters", {}).get("rmax")
         if rmax is not None and (type(rmax) is not int or not 0 <= rmax <= 2**32 - 3):
             raise ConfigurationError("'routing.parameters.rmax' debe ser un entero válido para OVS")
+    rule_limit = routing.get("rule_limit")
+    if rule_limit is not None and (type(rule_limit) is not int or not 0 <= rule_limit <= 2**32 - 3):
+        raise ConfigurationError("'routing.rule_limit' debe ser un entero válido para OVS")
     if "batch_window_ms" in routing:
         validate_number(routing["batch_window_ms"], "routing.batch_window_ms", minimum=0)
     if "flow_idle_timeout_seconds" in routing:

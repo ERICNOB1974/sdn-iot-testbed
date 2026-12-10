@@ -97,7 +97,7 @@ class ExperimentRunner:
         deadline = time.monotonic() + 30
         while not ready.exists():
             if time.monotonic() >= deadline:
-                raise RuntimeError("SWAY no terminó de descubrir la topología en 30 segundos")
+                raise RuntimeError("El controlador no terminó de descubrir la topología en 30 segundos")
             time.sleep(0.1)
 
     def run(self):
@@ -125,11 +125,13 @@ class ExperimentRunner:
 
             routing = self.config["routing"]
             use_sway = routing["name"] == "sway"
+            default_rule_limit = routing.get("parameters", {}).get("rmax") if use_sway else None
+            rule_limit = routing.get("rule_limit", default_rule_limit)
             self.runtime = NetworkRuntime(
                 topology=topology,
                 controller_config=self.config["controller"],
                 openflow_version=self.config["environment"]["openflow"],
-                flow_rule_limit=routing.get("parameters", {}).get("rmax") if use_sway else None,
+                flow_rule_limit=rule_limit,
             )
 
             #
@@ -139,7 +141,7 @@ class ExperimentRunner:
             #
 
             net = self.runtime.start()
-            if use_sway:
+            if use_sway or rule_limit is not None:
                 self.wait_for_topology()
 
             #

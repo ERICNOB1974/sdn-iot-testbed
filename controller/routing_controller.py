@@ -144,6 +144,7 @@ class RoutingController(app_manager.RyuApp):
         self.batch_window = routing_config.get("batch_window_ms", 20) / 1000
         self.flow_idle_timeout = routing_config.get("flow_idle_timeout_seconds", 30)
         self.route_declared_flows_only = routing_config.get("declared_flows_only", False)
+        self.rule_limit = routing_config.get("rule_limit", routing_config.get("parameters", {}).get("rmax"))
         self.pending_routes = {}
         self.batch_timer = None
         self.route_cookies = count(1)
@@ -358,8 +359,8 @@ class RoutingController(app_manager.RyuApp):
         #
 
         self.flows.install_table_miss(datapath)
-        if self.scheduling_mode == "batch" and self.routing.rmax is not None:
-            self.rule_capacity.set_capacity(datapath.id, self.routing.rmax)
+        if self.rule_limit is not None:
+            self.rule_capacity.set_capacity(datapath.id, self.rule_limit)
 
     @set_ev_cls(event.EventSwitchEnter)
     @set_ev_cls(event.EventLinkAdd)
@@ -370,7 +371,7 @@ class RoutingController(app_manager.RyuApp):
         """
 
         self.topology.update(self)
-        if self.scheduling_mode == "batch" and self.topology.is_complete():
+        if (self.scheduling_mode == "batch" or self.rule_limit is not None) and self.topology.is_complete():
             self.topology_ready.touch()
 
         self.logger.info("Grafo actual: %s", list(self.topology.graph.edges(data=True)))
@@ -654,8 +655,14 @@ class RoutingController(app_manager.RyuApp):
                 )
 
             #
-            # Guardar decision sticky.
+            # Verificar capacidad antes de guardar e instalar la ruta.
             #
+
+            for switch in decision.path:
+                remaining = self.rule_capacity.get_remaining(switch)
+                if remaining is not None and remaining < 1:
+                    self.logger.info("Tabla llena en s%s para %s", switch, self.routing_name)
+                    return
 
             if self.decision_policy == "sticky":
                 self.routing_state.save_decision(src_switch, dst_switch, flow, decision)
