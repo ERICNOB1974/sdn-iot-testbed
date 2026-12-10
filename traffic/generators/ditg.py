@@ -158,6 +158,43 @@ def _parse_itgdec_summary(output):
 
 def run_ditg(net, config):
     flows = config.get("flows", [])
+    if not config.get("isolate_receivers") or len(flows) <= 500:
+        return _run_ditg_wave(net, config)
+
+    wave_size = 100
+
+    # Bound the simultaneous signaling sessions for large profiles.
+    # The network and its installed rules stay live between waves.
+    ordered = sorted(flows, key=lambda flow: flow["traffic"].get("start_seconds", 0))
+    outputs = []
+    flow_metadata = []
+    flow_metrics = {}
+    for offset in range(0, len(ordered), wave_size):
+        wave_number = offset // wave_size + 1
+        wave = ordered[offset : offset + wave_size]
+        start = wave[0]["traffic"].get("start_seconds", 0)
+        scheduled = [
+            dict(flow, traffic=dict(
+                flow["traffic"],
+                start_seconds=flow["traffic"].get("start_seconds", 0) - start,
+            ))
+            for flow in wave
+        ]
+        print("D-ITG: tanda {} ({} flujos)".format(wave_number, len(wave)), flush=True)
+        result = _run_ditg_wave(net, dict(config, flows=scheduled))
+        outputs.append(result.raw_output)
+        flow_metadata.extend(dict(flow, wave=wave_number) for flow in result.metadata["flows"])
+        flow_metrics.update(result.metrics["flows"])
+
+    return TrafficResult(
+        raw_output="\n".join(outputs),
+        metadata={"type": "ditg", "flows": flow_metadata, "max_flows_per_wave": wave_size},
+        metrics={"flows": flow_metrics},
+    )
+
+
+def _run_ditg_wave(net, config):
+    flows = config.get("flows", [])
 
     if not flows:
         raise ValueError("El perfil D-ITG debe contener al menos un flujo")
