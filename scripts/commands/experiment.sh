@@ -235,9 +235,11 @@ echo "Esperando controlador..."
 
 
 CONTROLLER_READY=0
+CONTROLLER_STARTUP_TIMEOUT_SECONDS=30
+CONTROLLER_STARTUP_DEADLINE=$((SECONDS + CONTROLLER_STARTUP_TIMEOUT_SECONDS))
 
 
-for ATTEMPT in $(seq 1 20); do
+while (( SECONDS < CONTROLLER_STARTUP_DEADLINE )); do
 
   if ! docker ps --format '{{.Names}}' | grep -q "^${CONTROLLER_NAME}$"; then
 
@@ -269,7 +271,7 @@ done
 if [ "$CONTROLLER_READY" -ne 1 ]; then
 
   echo
-  echo "ERROR: El controlador no comenzo a escuchar en el puerto $CONTROLLER_PORT"
+  echo "ERROR: El controlador no comenzo a escuchar en el puerto $CONTROLLER_PORT en ${CONTROLLER_STARTUP_TIMEOUT_SECONDS}s"
   echo
 
   docker logs "$CONTROLLER_NAME" || true
