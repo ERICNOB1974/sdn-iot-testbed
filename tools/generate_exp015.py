@@ -90,14 +90,16 @@ def main():
     selection.add_argument("--flows", type=int, choices=SIZES)
     selection.add_argument("--matrix", action="store_true")
     parser.add_argument("--repetition", type=int, choices=range(1, 11), default=1)
+    parser.add_argument("--unlimited-only", action="store_true")
     args = parser.parse_args()
+    capacities = (None,) if args.unlimited_only else CAPACITIES
     template = yaml.safe_load((ROOT / BASE).read_text())
     if args.matrix:
         for count in SIZES:
             for repetition in range(1, 11):
-                generate_scenario(template, count, repetition, CAPACITIES)
+                generate_scenario(template, count, repetition, capacities)
     else:
-        generate_scenario(template, args.flows, args.repetition, CAPACITIES)
+        generate_scenario(template, args.flows, args.repetition, capacities)
 
 
 if __name__ == "__main__":
