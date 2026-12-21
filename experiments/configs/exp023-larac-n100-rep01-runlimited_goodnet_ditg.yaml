@@ -1,6 +1,6 @@
 experiment:
-  id: exp016
-  name: sway-goodnet-figure9
+  id: exp023-larac-n100-rep01-runlimited
+  name: larac-goodnet-exp015-n100-runlimited
 environment:
   controller: ryu-4.34-py38
   mininet: mininet-2.3.0
@@ -10,29 +10,20 @@ controller:
   ip: 127.0.0.1
   port: 6633
 routing:
-  name: sway
-  module: controller.routing.sway
-  class: SwayRouting
+  name: larac
+  module: controller.routing.larac
+  class: LARACRouting
   metric: routing_cost
-  batch_window_ms: 20
   declared_flows_only: true
+  rule_limit: null
   flow_idle_timeout_seconds: 0
-  parameters:
-    k: 10
-    alpha: 1.0
-    beta: 1.0
-    c1: 1
-    c2: 1
-    rmax: null
-    best_effort: true
-    use_measured_metrics: false
 topology:
   definition: topologies/definitions/goodnet.yaml
   placement: topologies/placements/goodnet_4_hosts.yaml
 network:
   profile: network/profiles/goodnet_exp015.yaml
 traffic:
-  profile: traffic/profiles/ditg_exp015_n500-rep01.yaml
+  profile: traffic/profiles/ditg_exp015.yaml
   generator:
     module: traffic.generators.ditg
     function: run_ditg
