@@ -1,0 +1,42 @@
+experiment:
+  id: exp021-sway-n2000-rep01-r700
+  name: sway-goodnet-ditg-n2000-r700
+environment:
+  controller: ryu-4.34-py38
+  mininet: mininet-2.3.0
+  openflow: '1.3'
+controller:
+  app: controller.routing_controller
+  ip: 127.0.0.1
+  port: 6633
+routing:
+  name: sway
+  module: controller.routing.sway
+  class: SwayRouting
+  metric: routing_cost
+  batch_window_ms: 20
+  declared_flows_only: true
+  flow_idle_timeout_seconds: 0
+  parameters:
+    k: 10
+    alpha: 1.0
+    beta: 1.0
+    c1: 1
+    c2: 1
+    rmax: 700
+    best_effort: true
+    use_measured_metrics: false
+topology:
+  definition: topologies/definitions/goodnet.yaml
+  placement: topologies/placements/goodnet_4_hosts.yaml
+network:
+  profile: network/profiles/goodnet_exp015.yaml
+traffic:
+  profile: traffic/profiles/ditg_exp015_n2000-rep01.yaml
+  generator:
+    module: traffic.generators.ditg
+    function: run_ditg
+collectors:
+- name: flows
+  module: collectors.flows
+  function: collect_flows

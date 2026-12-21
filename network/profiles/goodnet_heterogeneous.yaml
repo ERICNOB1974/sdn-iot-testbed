@@ -1,0 +1,158 @@
+# Shared calibration profile: seed 1, delays 2-15 ms, costs 1-20.
+name: goodnet-heterogeneous
+links:
+  s1-s4:
+    delay_ms: 4.0
+    bandwidth_mbps: 100.0
+    routing_cost: 19.0
+    loss_percent: 0.0
+  s1-s8:
+    delay_ms: 15.0
+    bandwidth_mbps: 100.0
+    routing_cost: 3.0
+    loss_percent: 0.0
+  s2-s10:
+    delay_ms: 6.0
+    bandwidth_mbps: 100.0
+    routing_cost: 4.0
+    loss_percent: 0.0
+  s2-s16:
+    delay_ms: 9.0
+    bandwidth_mbps: 100.0
+    routing_cost: 15.0
+    loss_percent: 0.0
+  s3-s13:
+    delay_ms: 9.0
+    bandwidth_mbps: 100.0
+    routing_cost: 13.0
+    loss_percent: 0.0
+  s3-s6:
+    delay_ms: 14.0
+    bandwidth_mbps: 100.0
+    routing_cost: 7.0
+    loss_percent: 0.0
+  s3-s8:
+    delay_ms: 3.0
+    bandwidth_mbps: 100.0
+    routing_cost: 16.0
+    loss_percent: 0.0
+  s4-s10:
+    delay_ms: 2.0
+    bandwidth_mbps: 100.0
+    routing_cost: 13.0
+    loss_percent: 0.0
+  s4-s16:
+    delay_ms: 8.0
+    bandwidth_mbps: 100.0
+    routing_cost: 20.0
+    loss_percent: 0.0
+  s5-s10:
+    delay_ms: 14.0
+    bandwidth_mbps: 100.0
+    routing_cost: 1.0
+    loss_percent: 0.0
+  s5-s13:
+    delay_ms: 13.0
+    bandwidth_mbps: 100.0
+    routing_cost: 15.0
+    loss_percent: 0.0
+  s5-s16:
+    delay_ms: 6.0
+    bandwidth_mbps: 100.0
+    routing_cost: 8.0
+    loss_percent: 0.0
+  s6-s10:
+    delay_ms: 11.0
+    bandwidth_mbps: 100.0
+    routing_cost: 4.0
+    loss_percent: 0.0
+  s6-s13:
+    delay_ms: 7.0
+    bandwidth_mbps: 100.0
+    routing_cost: 1.0
+    loss_percent: 0.0
+  s6-s7:
+    delay_ms: 2.0
+    bandwidth_mbps: 100.0
+    routing_cost: 1.0
+    loss_percent: 0.0
+  s6-s16:
+    delay_ms: 12.0
+    bandwidth_mbps: 100.0
+    routing_cost: 18.0
+    loss_percent: 0.0
+  s8-s9:
+    delay_ms: 2.0
+    bandwidth_mbps: 100.0
+    routing_cost: 13.0
+    loss_percent: 0.0
+  s8-s13:
+    delay_ms: 12.0
+    bandwidth_mbps: 100.0
+    routing_cost: 7.0
+    loss_percent: 0.0
+  s8-s16:
+    delay_ms: 8.0
+    bandwidth_mbps: 100.0
+    routing_cost: 1.0
+    loss_percent: 0.0
+  s10-s11:
+    delay_ms: 10.0
+    bandwidth_mbps: 100.0
+    routing_cost: 8.0
+    loss_percent: 0.0
+  s10-s12:
+    delay_ms: 14.0
+    bandwidth_mbps: 100.0
+    routing_cost: 15.0
+    loss_percent: 0.0
+  s10-s13:
+    delay_ms: 9.0
+    bandwidth_mbps: 100.0
+    routing_cost: 18.0
+    loss_percent: 0.0
+  s10-s15:
+    delay_ms: 5.0
+    bandwidth_mbps: 100.0
+    routing_cost: 12.0
+    loss_percent: 0.0
+  s10-s16:
+    delay_ms: 5.0
+    bandwidth_mbps: 100.0
+    routing_cost: 8.0
+    loss_percent: 0.0
+  s11-s13:
+    delay_ms: 14.0
+    bandwidth_mbps: 100.0
+    routing_cost: 15.0
+    loss_percent: 0.0
+  s12-s13:
+    delay_ms: 6.0
+    bandwidth_mbps: 100.0
+    routing_cost: 1.0
+    loss_percent: 0.0
+  s13-s15:
+    delay_ms: 8.0
+    bandwidth_mbps: 100.0
+    routing_cost: 18.0
+    loss_percent: 0.0
+  s13-s16:
+    delay_ms: 12.0
+    bandwidth_mbps: 100.0
+    routing_cost: 4.0
+    loss_percent: 0.0
+  s14-s15:
+    delay_ms: 4.0
+    bandwidth_mbps: 100.0
+    routing_cost: 10.0
+    loss_percent: 0.0
+  s15-s16:
+    delay_ms: 3.0
+    bandwidth_mbps: 100.0
+    routing_cost: 11.0
+    loss_percent: 0.0
+  s16-s17:
+    delay_ms: 13.0
+    bandwidth_mbps: 100.0
+    routing_cost: 17.0
+    loss_percent: 0.0

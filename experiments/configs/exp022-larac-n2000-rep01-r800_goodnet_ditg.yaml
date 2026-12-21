@@ -1,0 +1,32 @@
+experiment:
+  id: exp022-larac-n2000-rep01-r800
+  name: larac-goodnet-heterogeneous-n2000-r800
+environment:
+  controller: ryu-4.34-py38
+  mininet: mininet-2.3.0
+  openflow: '1.3'
+controller:
+  app: controller.routing_controller
+  ip: 127.0.0.1
+  port: 6633
+routing:
+  name: larac
+  module: controller.routing.larac
+  class: LARACRouting
+  metric: routing_cost
+  declared_flows_only: true
+  rule_limit: 800
+topology:
+  definition: topologies/definitions/goodnet.yaml
+  placement: topologies/placements/goodnet_4_hosts.yaml
+network:
+  profile: network/profiles/goodnet_heterogeneous.yaml
+traffic:
+  profile: traffic/profiles/ditg_exp015_n2000-rep01.yaml
+  generator:
+    module: traffic.generators.ditg
+    function: run_ditg
+collectors:
+- name: flows
+  module: collectors.flows
+  function: collect_flows
